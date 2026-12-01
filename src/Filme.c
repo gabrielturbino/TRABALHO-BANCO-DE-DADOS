@@ -202,3 +202,255 @@ void liberarFilmes(Filme* filmes) {
 
     free(filmes);
 }
+    
+/* =====================================================
+   OPERAÇÕES COM O BANCO DE DADOS MYSQL
+   ===================================================== */
+
+/* Cadastra um filme diretamente na tabela Filme. */
+int inserirFilmeBD(MYSQL *conexao, Filme novo) {
+
+    if (conexao == NULL || !filmeValido(novo)) {
+        return 0;
+    }
+
+    char titulo[201];
+    char sinopse[1001];
+    char classificacao[41];
+    char situacao[61];
+    char comando[4096];
+
+    // Trata os textos para que caracteres especiais não prejudiquem o SQL.
+    mysql_real_escape_string(conexao, titulo,
+                             novo.titulo, strlen(novo.titulo));
+
+    mysql_real_escape_string(conexao, sinopse,
+                             novo.sinopse, strlen(novo.sinopse));
+
+    mysql_real_escape_string(conexao, classificacao,
+                             novo.classificacao,
+                             strlen(novo.classificacao));
+
+    mysql_real_escape_string(conexao, situacao,
+                             novo.situacao, strlen(novo.situacao));
+
+    snprintf(comando, sizeof(comando),
+        "INSERT INTO Filme "
+        "(id, titulo, duracao, sinopse, classificacao, anoLanc, situacao) "
+        "VALUES (%d, '%s', %d, '%s', '%s', %d, '%s')",
+        novo.id, titulo, novo.duracao, sinopse,
+        classificacao, novo.anoLanc, situacao);
+
+    if (mysql_query(conexao, comando) != 0) {
+        printf("\nErro ao cadastrar filme: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    return 1;
+}
+
+
+/* Lista os filmes que estão armazenados no banco. */
+int listarFilmesBD(MYSQL *conexao) {
+
+    if (conexao == NULL) {
+        return 0;
+    }
+
+    if (mysql_query(conexao, "SELECT * FROM Filme ORDER BY id") != 0) {
+        printf("\nErro ao consultar filmes: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    MYSQL_RES *resultado = mysql_store_result(conexao);
+
+    if (resultado == NULL) {
+        printf("\nErro ao obter os filmes: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    MYSQL_ROW linha;
+
+    if (mysql_num_rows(resultado) == 0) {
+        printf("\nNenhum filme cadastrado no banco de dados.\n");
+        mysql_free_result(resultado);
+        return 1;
+    }
+
+    printf("\n========== FILMES CADASTRADOS NO BANCO ==========\n");
+
+    while ((linha = mysql_fetch_row(resultado)) != NULL) {
+
+        printf("\nID: %s\n", linha[0] ? linha[0] : "");
+        printf("Titulo: %s\n", linha[1] ? linha[1] : "");
+        printf("Duracao: %s minutos\n", linha[2] ? linha[2] : "");
+        printf("Sinopse: %s\n", linha[3] ? linha[3] : "");
+        printf("Classificacao: %s\n", linha[4] ? linha[4] : "");
+        printf("Ano de lancamento: %s\n", linha[5] ? linha[5] : "");
+        printf("Situacao: %s\n", linha[6] ? linha[6] : "");
+
+        printf("-----------------------------------------------\n");
+    }
+
+    mysql_free_result(resultado);
+
+    return 1;
+}
+
+
+/* Busca um filme no banco usando seu ID. */
+int buscarFilmePorIdBD(MYSQL *conexao, int id, Filme *filme) {
+
+    if (conexao == NULL || filme == NULL || id <= 0) {
+        return 0;
+    }
+
+    char comando[256];
+
+    snprintf(comando, sizeof(comando),
+             "SELECT * FROM Filme WHERE id = %d", id);
+
+    if (mysql_query(conexao, comando) != 0) {
+        printf("\nErro ao buscar filme: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    MYSQL_RES *resultado = mysql_store_result(conexao);
+
+    if (resultado == NULL) {
+        printf("\nErro ao obter o resultado: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    MYSQL_ROW linha = mysql_fetch_row(resultado);
+
+    if (linha == NULL) {
+        mysql_free_result(resultado);
+        return 0;
+    }
+
+    filme->id = atoi(linha[0] ? linha[0] : "0");
+    snprintf(filme->titulo, sizeof(filme->titulo),
+             "%s", linha[1] ? linha[1] : "");
+
+    filme->duracao = atoi(linha[2] ? linha[2] : "0");
+
+    snprintf(filme->sinopse, sizeof(filme->sinopse),
+             "%s", linha[3] ? linha[3] : "");
+
+    snprintf(filme->classificacao, sizeof(filme->classificacao),
+             "%s", linha[4] ? linha[4] : "");
+
+    filme->anoLanc = atoi(linha[5] ? linha[5] : "0");
+
+    snprintf(filme->situacao, sizeof(filme->situacao),
+             "%s", linha[6] ? linha[6] : "");
+
+    mysql_free_result(resultado);
+
+    return 1;
+}
+
+
+/* Atualiza os dados de um filme diretamente no banco. */
+int atualizarFilmeBD(MYSQL *conexao, int id, Filme novosDados) {
+
+    if (conexao == NULL || id <= 0) {
+        return 0;
+    }
+
+    // O ID informado na busca é mantido.
+    novosDados.id = id;
+
+    if (!filmeValido(novosDados)) {
+        return 0;
+    }
+
+    char titulo[201];
+    char sinopse[1001];
+    char classificacao[41];
+    char situacao[61];
+    char comando[4096];
+
+    mysql_real_escape_string(conexao, titulo,
+                             novosDados.titulo,
+                             strlen(novosDados.titulo));
+
+    mysql_real_escape_string(conexao, sinopse,
+                             novosDados.sinopse,
+                             strlen(novosDados.sinopse));
+
+    mysql_real_escape_string(conexao, classificacao,
+                             novosDados.classificacao,
+                             strlen(novosDados.classificacao));
+
+    mysql_real_escape_string(conexao, situacao,
+                             novosDados.situacao,
+                             strlen(novosDados.situacao));
+
+    snprintf(comando, sizeof(comando),
+        "UPDATE Filme SET "
+        "titulo = '%s', duracao = %d, sinopse = '%s', "
+        "classificacao = '%s', anoLanc = %d, situacao = '%s' "
+        "WHERE id = %d",
+        titulo, novosDados.duracao, sinopse,
+        classificacao, novosDados.anoLanc, situacao, id);
+
+    if (mysql_query(conexao, comando) != 0) {
+        printf("\nErro ao atualizar filme: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    if (mysql_affected_rows(conexao) == 0) {
+        // Pode significar que o filme não existe ou que os dados
+        // enviados são iguais aos que já estavam cadastrados.
+        if (!filmeExisteBD(conexao, id)) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+
+/* Exclui um filme da tabela Filme. */
+int removerFilmeBD(MYSQL *conexao, int id) {
+
+    if (conexao == NULL || id <= 0) {
+        return 0;
+    }
+
+    char comando[256];
+
+    snprintf(comando, sizeof(comando),
+             "DELETE FROM Filme WHERE id = %d", id);
+
+    if (mysql_query(conexao, comando) != 0) {
+        printf("\nErro ao remover filme: %s\n",
+               mysql_error(conexao));
+        return 0;
+    }
+
+    if (mysql_affected_rows(conexao) == 0) {
+        return 0;
+    }
+
+    return 1;
+}
+
+
+/* Confere se existe um filme com o ID informado no banco. */
+int filmeExisteBD(MYSQL *conexao, int id) {
+
+    Filme encontrado;
+
+    return buscarFilmePorIdBD(conexao, id, &encontrado);
+}
+
+
