@@ -7,12 +7,13 @@
 #include "filme.h"
 #include "sessao.h"
 #include "ingresso.h"
+#include "Banco.h"
 
 /* =====================================================
    FUNCOES AUXILIARES DE ENTRADA DE DADOS
    ===================================================== */
 
-/* Le um texto do teclado. */
+/* Le um texto do teclado e remove a quebra de linha. */
 void lerTexto(char mensagem[], char destino[], int tamanho) {
 
     printf("%s", mensagem);
@@ -22,20 +23,18 @@ void lerTexto(char mensagem[], char destino[], int tamanho) {
         exit(1);
     }
 
-    /* Remove a quebra de linha. */
     size_t tamanhoTexto = strlen(destino);
 
     if (tamanhoTexto > 0 && destino[tamanhoTexto - 1] == '\n') {
         destino[tamanhoTexto - 1] = '\0';
     } else {
-        /* Descarta caracteres que ultrapassaram o limite. */
         int c;
         while ((c = getchar()) != '\n' && c != EOF) {
         }
     }
 }
 
-/* Le um numero inteiro e verifica a entrada. */
+/* Le um numero inteiro e verifica se a entrada e valida. */
 int lerInteiro(char mensagem[]) {
 
     char entrada[100];
@@ -60,7 +59,7 @@ int lerInteiro(char mensagem[]) {
     }
 }
 
-/* Le um numero decimal e verifica a entrada. */
+/* Le um valor decimal positivo. */
 float lerReal(char mensagem[]) {
 
     char entrada[100];
@@ -89,7 +88,7 @@ float lerReal(char mensagem[]) {
    FUNCOES DE ENTRADA DAS ENTIDADES
    ===================================================== */
 
-/* Recebe os dados de um filme. */
+/* Recebe os dados de um filme novo. */
 Filme lerDadosFilme() {
 
     Filme filme;
@@ -110,6 +109,32 @@ Filme lerDadosFilme() {
     filme.anoLanc = lerInteiro("Ano de lancamento: ");
 
     lerTexto("Situacao do filme: ",
+             filme.situacao, sizeof(filme.situacao));
+
+    return filme;
+}
+
+/* Recebe os novos dados de um filme sem alterar seu ID. */
+Filme lerNovosDadosFilme(int id) {
+
+    Filme filme;
+
+    printf("\n========== ATUALIZACAO DE FILME ==========\n");
+
+    filme.id = id;
+
+    lerTexto("Novo titulo: ", filme.titulo, sizeof(filme.titulo));
+
+    filme.duracao = lerInteiro("Nova duracao em minutos: ");
+
+    lerTexto("Nova sinopse: ", filme.sinopse, sizeof(filme.sinopse));
+
+    lerTexto("Nova classificacao indicativa: ",
+             filme.classificacao, sizeof(filme.classificacao));
+
+    filme.anoLanc = lerInteiro("Novo ano de lancamento: ");
+
+    lerTexto("Nova situacao do filme: ",
              filme.situacao, sizeof(filme.situacao));
 
     return filme;
@@ -173,7 +198,7 @@ Ingresso lerDadosIngresso() {
    FUNCOES AUXILIARES DE RELACIONAMENTO
    ===================================================== */
 
-/* Verifica se um filme possui sessoes cadastradas. */
+/* Verifica se um filme possui sessoes cadastradas na memoria. */
 int filmePossuiSessao(Sessao* sessoes, int quantidade, int idFilme) {
 
     for (int i = 0; i < quantidade; i++) {
@@ -201,94 +226,120 @@ int sessaoPossuiIngresso(Ingresso* ingressos,
 }
 
 /* =====================================================
-   OPERACOES COM FILMES
+   OPERACOES COM FILMES - MYSQL
    ===================================================== */
 
-/* Cadastra um novo filme. */
-void cadastrarFilme(Filme** filmes, int* quantidade, int* capacidade) {
+/* Cadastra um filme diretamente no banco de dados. */
+void cadastrarFilme(MYSQL* conexao) {
 
     Filme novo = lerDadosFilme();
 
-    if (inserirFilme(filmes, quantidade, capacidade, novo)) {
-        printf("\nFilme cadastrado com sucesso!\n");
+    if (inserirFilmeBD(conexao, novo)) {
+        printf("\nFilme cadastrado com sucesso no banco de dados!\n");
     } else {
         printf("\nNao foi possivel cadastrar o filme.\n");
         printf("Verifique os dados ou se o ID ja existe.\n");
     }
 }
 
-/* Busca e mostra um filme pelo ID. */
-void consultarFilme(Filme* filmes, int quantidade) {
+/* Lista todos os filmes cadastrados no banco. */
+void consultarTodosFilmes(MYSQL* conexao) {
+
+    printf("\n========== LISTA DE FILMES ==========\n");
+
+    listarFilmesBD(conexao);
+}
+
+/* Busca um filme pelo ID no banco de dados. */
+void consultarFilme(MYSQL* conexao) {
 
     int id = lerInteiro("\nDigite o ID do filme: ");
 
-    int posicao = buscarFilmePorId(filmes, quantidade, id);
+    Filme filme;
 
-    if (posicao == -1) {
-        printf("\nFilme nao encontrado.\n");
-    } else {
+    if (buscarFilmePorIdBD(conexao, id, &filme)) {
+
         printf("\nFilme encontrado:\n");
-        listarFilmes(&filmes[posicao], 1);
+        printf("ID: %d\n", filme.id);
+        printf("Titulo: %s\n", filme.titulo);
+        printf("Duracao: %d minutos\n", filme.duracao);
+        printf("Sinopse: %s\n", filme.sinopse);
+        printf("Classificacao: %s\n", filme.classificacao);
+        printf("Ano de lancamento: %d\n", filme.anoLanc);
+        printf("Situacao: %s\n", filme.situacao);
+
+    } else {
+        printf("\nFilme nao encontrado.\n");
     }
 }
 
-/* Atualiza um filme. */
-void modificarFilme(Filme* filmes, int quantidade) {
+/* Atualiza os dados de um filme no banco. */
+void modificarFilme(MYSQL* conexao) {
 
-    int id = lerInteiro("\nDigite o ID do filme que deseja atualizar: ");
+    int id = lerInteiro(
+        "\nDigite o ID do filme que deseja atualizar: "
+    );
 
-    if (buscarFilmePorId(filmes, quantidade, id) == -1) {
+    Filme filmeAtual;
+
+    if (!buscarFilmePorIdBD(conexao, id, &filmeAtual)) {
         printf("\nFilme nao encontrado.\n");
         return;
     }
 
-    Filme novosDados = lerDadosFilme();
+    printf("\nFilme encontrado: %s\n", filmeAtual.titulo);
 
-    novosDados.id = id;
+    Filme novosDados = lerNovosDadosFilme(id);
 
-    if (atualizarFilme(filmes, quantidade, id, novosDados)) {
+    if (atualizarFilmeBD(conexao, id, novosDados)) {
         printf("\nFilme atualizado com sucesso!\n");
     } else {
         printf("\nNao foi possivel atualizar o filme.\n");
     }
 }
 
-/* Remove um filme. */
-void excluirFilme(Filme* filmes, int* quantidade,
+/* Remove um filme do banco de dados. */
+void excluirFilme(MYSQL* conexao,
                   Sessao* sessoes, int qtdSessoes) {
 
-    int id = lerInteiro("\nDigite o ID do filme que deseja remover: ");
+    int id = lerInteiro(
+        "\nDigite o ID do filme que deseja remover: "
+    );
 
-    if (buscarFilmePorId(filmes, *quantidade, id) == -1) {
+    /* Primeiro verifica se o filme existe no banco. */
+    if (!filmeExisteBD(conexao, id)) {
         printf("\nFilme nao encontrado.\n");
         return;
     }
 
+    /* Verifica se existe alguma sessao vinculada na memoria. */
     if (filmePossuiSessao(sessoes, qtdSessoes, id)) {
         printf("\nNao e possivel remover este filme.\n");
         printf("Existem sessoes cadastradas para ele.\n");
         return;
     }
 
-    if (removerFilme(filmes, quantidade, id)) {
+    /* O proprio banco tambem verifica as restricoes de chave estrangeira. */
+    if (removerFilmeBD(conexao, id)) {
         printf("\nFilme removido com sucesso!\n");
     } else {
-        printf("\nErro ao remover o filme.\n");
+        printf("\nNao foi possivel remover o filme.\n");
+        printf("Verifique se existem registros vinculados a ele.\n");
     }
 }
 
 /* =====================================================
-   OPERACOES COM SESSOES
+   OPERACOES COM SESSOES - MEMORIA
    ===================================================== */
 
-/* Cadastra uma nova sessao. */
+/* Cadastra uma sessao e verifica se o filme existe no banco. */
 void cadastrarSessao(Sessao** sessoes, int* quantidade,
-                     int* capacidade, Filme* filmes, int qtdFilmes) {
+                     int* capacidade, MYSQL* conexao) {
 
     Sessao nova = lerDadosSessao();
 
-    /* Verifica se o filme informado existe. */
-    if (buscarFilmePorId(filmes, qtdFilmes, nova.idFilme) == -1) {
+    /* O filme precisa existir no banco para ser usado na sessao. */
+    if (!filmeExisteBD(conexao, nova.idFilme)) {
         printf("\nErro: o filme informado nao esta cadastrado.\n");
         return;
     }
@@ -301,7 +352,7 @@ void cadastrarSessao(Sessao** sessoes, int* quantidade,
     }
 }
 
-/* Busca e mostra uma sessao pelo ID. */
+/* Busca e mostra uma sessao pelo codigo. */
 void consultarSessao(Sessao* sessoes, int quantidade) {
 
     int id = lerInteiro("\nDigite o codigo da sessao: ");
@@ -316,11 +367,13 @@ void consultarSessao(Sessao* sessoes, int quantidade) {
     }
 }
 
-/* Atualiza uma sessao. */
+/* Atualiza uma sessao e verifica se o filme informado existe no banco. */
 void modificarSessao(Sessao* sessoes, int quantidade,
-                     Filme* filmes, int qtdFilmes) {
+                     MYSQL* conexao) {
 
-    int id = lerInteiro("\nDigite o codigo da sessao que deseja atualizar: ");
+    int id = lerInteiro(
+        "\nDigite o codigo da sessao que deseja atualizar: "
+    );
 
     if (buscarSessaoPorId(sessoes, quantidade, id) == -1) {
         printf("\nSessao nao encontrada.\n");
@@ -329,10 +382,10 @@ void modificarSessao(Sessao* sessoes, int quantidade,
 
     Sessao novosDados = lerDadosSessao();
 
-    /* Mantem o identificador original. */
+    /* Mantem o identificador original da sessao. */
     novosDados.ident = id;
 
-    if (buscarFilmePorId(filmes, qtdFilmes, novosDados.idFilme) == -1) {
+    if (!filmeExisteBD(conexao, novosDados.idFilme)) {
         printf("\nErro: o filme informado nao esta cadastrado.\n");
         return;
     }
@@ -344,11 +397,13 @@ void modificarSessao(Sessao* sessoes, int quantidade,
     }
 }
 
-/* Remove uma sessao. */
+/* Remove uma sessao da memoria. */
 void excluirSessao(Sessao* sessoes, int* quantidade,
                    Ingresso* ingressos, int qtdIngressos) {
 
-    int id = lerInteiro("\nDigite o codigo da sessao que deseja remover: ");
+    int id = lerInteiro(
+        "\nDigite o codigo da sessao que deseja remover: "
+    );
 
     if (buscarSessaoPorId(sessoes, *quantidade, id) == -1) {
         printf("\nSessao nao encontrada.\n");
@@ -369,16 +424,15 @@ void excluirSessao(Sessao* sessoes, int* quantidade,
 }
 
 /* =====================================================
-   OPERACOES COM INGRESSOS
+   OPERACOES COM INGRESSOS - MEMORIA
    ===================================================== */
 
-/* Cadastra um novo ingresso. */
+/* Cadastra um ingresso e verifica se a sessao existe. */
 void cadastrarIngresso(Ingresso** ingressos, int* quantidade,
                        int* capacidade, Sessao* sessoes, int qtdSessoes) {
 
     Ingresso novo = lerDadosIngresso();
 
-    /* Verifica se a sessao informada existe. */
     if (buscarSessaoPorId(sessoes, qtdSessoes, novo.ident) == -1) {
         printf("\nErro: a sessao informada nao esta cadastrada.\n");
         return;
@@ -392,7 +446,7 @@ void cadastrarIngresso(Ingresso** ingressos, int* quantidade,
     }
 }
 
-/* Busca e mostra um ingresso pela sessao e pelo assento. */
+/* Busca um ingresso pela sessao e pelo assento. */
 void consultarIngresso(Ingresso* ingressos, int quantidade) {
 
     int ident = lerInteiro("\nDigite o codigo da sessao: ");
@@ -431,7 +485,6 @@ void modificarIngresso(Ingresso* ingressos, int quantidade,
 
     Ingresso novosDados = lerDadosIngresso();
 
-    /* Verifica se a nova sessao existe. */
     if (buscarSessaoPorId(sessoes, qtdSessoes, novosDados.ident) == -1) {
         printf("\nErro: a sessao informada nao esta cadastrada.\n");
         return;
@@ -508,29 +561,33 @@ void mostrarMenu() {
 
 int main() {
 
-    /* Quantidade inicial de elementos. */
-    int qtdFilmes = 0;
+    /* Primeiro, conecta o programa ao banco Cinema. */
+    MYSQL* conexao = conectarBanco();
+
+    if (conexao == NULL) {
+        printf("\nNao foi possivel iniciar o sistema sem o banco.\n");
+        return 1;
+    }
+
+    /* Filmes ficam armazenados no MySQL.
+       Apenas sessoes e ingressos usam vetores na memoria. */
+
     int qtdSessoes = 0;
     int qtdIngressos = 0;
 
-    /* Capacidade inicial dos vetores. */
-    int capFilmes = 2;
     int capSessoes = 2;
     int capIngressos = 2;
 
-    /* Criacao dos tres vetores dinamicos. */
-    Filme* filmes = criarFilmes(capFilmes);
     Sessao* sessoes = criarSessoes(capSessoes);
     Ingresso* ingressos = criarIngressos(capIngressos);
 
-    /* Verifica se todas as alocacoes funcionaram. */
-    if (filmes == NULL || sessoes == NULL || ingressos == NULL) {
+    if (sessoes == NULL || ingressos == NULL) {
 
         printf("\nErro ao alocar memoria para o sistema.\n");
 
-        liberarFilmes(filmes);
         liberarSessoes(sessoes);
         liberarIngressos(ingressos);
+        desconectarBanco(conexao);
 
         return 1;
     }
@@ -545,34 +602,33 @@ int main() {
 
         switch (opcao) {
 
-            /* FILMES */
+            /* FILMES - OPERACOES NO MYSQL */
 
             case 1:
-                cadastrarFilme(&filmes, &qtdFilmes, &capFilmes);
+                cadastrarFilme(conexao);
                 break;
 
             case 2:
-                listarFilmes(filmes, qtdFilmes);
+                consultarTodosFilmes(conexao);
                 break;
 
             case 3:
-                consultarFilme(filmes, qtdFilmes);
+                consultarFilme(conexao);
                 break;
 
             case 4:
-                modificarFilme(filmes, qtdFilmes);
+                modificarFilme(conexao);
                 break;
 
             case 5:
-                excluirFilme(filmes, &qtdFilmes, sessoes, qtdSessoes);
+                excluirFilme(conexao, sessoes, qtdSessoes);
                 break;
 
-            /* SESSOES */
+            /* SESSOES - OPERACOES EM MEMORIA */
 
             case 6:
                 cadastrarSessao(
-                    &sessoes, &qtdSessoes, &capSessoes,
-                    filmes, qtdFilmes
+                    &sessoes, &qtdSessoes, &capSessoes, conexao
                 );
                 break;
 
@@ -585,9 +641,7 @@ int main() {
                 break;
 
             case 9:
-                modificarSessao(
-                    sessoes, qtdSessoes, filmes, qtdFilmes
-                );
+                modificarSessao(sessoes, qtdSessoes, conexao);
                 break;
 
             case 10:
@@ -596,7 +650,7 @@ int main() {
                 );
                 break;
 
-            /* INGRESSOS */
+            /* INGRESSOS - OPERACOES EM MEMORIA */
 
             case 11:
                 cadastrarIngresso(
@@ -633,12 +687,14 @@ int main() {
 
     } while (opcao != 0);
 
-    /* Libera toda a memoria utilizada pelo programa. */
-    liberarFilmes(filmes);
+    /* Libera os vetores que foram criados na memoria. */
     liberarSessoes(sessoes);
     liberarIngressos(ingressos);
 
-    printf("Memoria liberada com sucesso!\n");
+    /* Encerra a conexao com o banco de dados. */
+    desconectarBanco(conexao);
+
+    printf("\nMemoria liberada com sucesso!\n");
     printf("Sistema encerrado. Ate mais!\n");
 
     return 0;
