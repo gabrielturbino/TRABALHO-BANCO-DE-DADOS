@@ -1,27 +1,48 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
+#include <mysql.h>
 
 #include "Banco.h"
 
-// Abre a conexão entre o programa e o banco Cinema.
+/* Abre a conexão com o banco de dados Cinema. */
 MYSQL *conectarBanco(void) {
 
     MYSQL *conexao = mysql_init(NULL);
 
     if (conexao == NULL) {
-        printf("Erro ao inicializar a conexao com o MySQL.\n");
+        printf("Erro ao inicializar a conexao com o banco.\n");
         return NULL;
     }
 
-    // Tenta conectar usando as configurações do XAMPP.
+    /*
+       O banco local do XAMPP não exige SSL.
+       Esta configuração evita que o cliente force
+       uma conexão segura que o servidor não oferece.
+    */
+    unsigned char ssl_enforce = 0;
+
+    if (mysql_options(conexao, MYSQL_OPT_SSL_ENFORCE,
+                      &ssl_enforce) != 0) {
+        printf("Erro ao configurar SSL: %s\n",
+               mysql_error(conexao));
+
+        mysql_close(conexao);
+        return NULL;
+    }
+
+    /* Define a codificação para aceitar acentos. */
+    const char *charset = "utf8mb4";
+
+    mysql_options(conexao, MYSQL_SET_CHARSET_NAME, charset);
+
+    /* Realiza a conexão com o MySQL do XAMPP. */
     if (mysql_real_connect(
             conexao,
-            "localhost",  // Servidor local do XAMPP
-            "root",       // Usuario padrão do XAMPP
-            "",           // Senha (confira sua configuração)
-            "Cinema",     // Nome do banco de dados
-            3306,         // Porta padrão do MySQL
+            "127.0.0.1",
+            "root",
+            "",
+            "cinema",
+            3306,
             NULL,
             0
         ) == NULL) {
@@ -33,12 +54,12 @@ MYSQL *conectarBanco(void) {
         return NULL;
     }
 
-    printf("Conexao com o banco Cinema realizada com sucesso!\n");
+    printf("\nConexao com o banco Cinema realizada com sucesso!\n");
 
     return conexao;
 }
 
-// Fecha a conexão quando o programa terminar de usar o banco.
+/* Encerra a conexão com o banco de dados. */
 void desconectarBanco(MYSQL *conexao) {
 
     if (conexao != NULL) {
@@ -46,4 +67,3 @@ void desconectarBanco(MYSQL *conexao) {
         printf("Conexao com o banco encerrada.\n");
     }
 }
-
